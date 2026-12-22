@@ -1,8 +1,18 @@
-"""PLACEHOLDER: dashboard/pages/2_Transaction_Monitoring.py
+import pandas as pd
+import streamlit as st
+from dashboard.shared import get_repositories, select_tenant
 
-STATUS: PLACEHOLDER (not implemented). Owner: Member 3.
-Purpose: Payment gateway and transaction processor metrics.
-Replace this file with the real implementation and delete this notice.
-Shared contracts: config/banking_schema.py, config/event_schema.json,
-config/alert_schema.json. See docs/integration_guide.md.
-"""
+telemetry_repo, _, institution_repo = get_repositories()
+tenant_id = select_tenant(institution_repo)
+
+st.title(f"Transaction Monitoring — {tenant_id}")
+events = telemetry_repo.get_telemetry_by_tenant(tenant_id)
+if events:
+    df = pd.DataFrame(events)
+    cols = [c for c in ("service_name", "total_requests", "failed_requests", "response_time_ms", "timestamp") if c in df.columns]
+    st.dataframe(df[cols], use_container_width=True)
+    if "failed_requests" in df.columns:
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        st.line_chart(df.sort_values("timestamp").set_index("timestamp")[["failed_requests"]])
+else:
+    st.info("No transaction metrics available for this institution.")
