@@ -1,26 +1,66 @@
 import time
 
+from notifications.sns_client import SnsClient
+
 SUPPRESSION_SECONDS = 300
 MAX_SUBJECT_LENGTH = 99
 
 
 def _format_subject(alert):
     """Build an ASCII subject strictly under 100 characters."""
-    raw_subject = (
-        f"[{alert['severity']}] {alert['tenant_id']} "
-        f"{alert['resource_id']} {alert['metric_name']}"
-    )
+    tenant_id = alert.get("tenant_id", "UNKNOWN")
+    severity = alert.get("severity", "WARNING")
+    target = alert.get("service_name") or alert.get("resource_id") or "service"
+    metric = alert.get("metric_name")
+    if metric and "incident_id" not in alert:
+        raw_subject = f"[{severity}] {tenant_id} {target} {metric}"
+    else:
+        raw_subject = f"[{severity}] {tenant_id} {target}"
     ascii_subject = raw_subject.encode("ascii", errors="replace").decode("ascii")
     return ascii_subject[:MAX_SUBJECT_LENGTH]
 
 
-def _format_message(alert):
-    """Build the standardized alert notification message body."""
-    recurring_text = "yes" if alert["recurring"] else "no"
+def _format_incident_message(incident):
+    """Format a Phase B banking incident notification."""
+    incident_id = incident.get("incident_id", "N/A")
+    tenant_id = incident.get("tenant_id", "UNKNOWN")
+    service_name = incident.get("service_name", "Unknown Service")
+    severity = incident.get("severity", "WARNING")
+    status = incident.get("status", "OPEN")
+    description = incident.get("description", "Abnormal banking service condition detected.")
+    detected_at = incident.get("detected_at") or incident.get("timestamp") or "N/A"
+    observed = incident.get("observed_value")
+    correlated = incident.get("correlated_services") or []
+
+    lines = [
+        "Banking Monitoring Alert",
+        severity,
+        "",
+        f"Institution: {tenant_id}",
+        f"Service: {service_name}",
+        f"Issue: {description}",
+    ]
+    if observed is not None:
+        lines.append(f"Observed value: {observed}")
+    if correlated:
+        lines.append(f"Correlated services: {', '.join(correlated)}")
+    lines.extend(
+        [
+            f"Incident ID: {incident_id}",
+            f"Status: {status}",
+            f"Detected at: {detected_at}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _format_legacy_message(alert):
+    """Format a Phase A alert dictionary."""
+    recurring_text = "yes" if alert.get("recurring") else "no"
     correlated = alert.get("correlated_metrics") or []
     correlated_text = ", ".join(correlated) if correlated else "none"
 
-    if alert["severity"] == "CRITICAL":
+    if alert.get("severity") == "CRITICAL":
         action = "Check the resource and its running processes."
     else:
         action = "Monitor the resource closely and investigate if the trend continues."
@@ -41,28 +81,40 @@ def _format_message(alert):
     )
 
 
-class _BaseNotifier:
-    """Shared suppression logic for alert notifiers."""
+def _format_message(payload):
+    if "incident_id" in payload or "service_name" in payload:
+        return _format_incident_message(payload)
+    return _format_legacy_message(payload)
 
-    def __init__(self):
-        # Key: (tenant_id, resource_id, metric_name, severity) -> last successful send epoch seconds
+
+class _BaseNotifier:
+    """Shared duplicate-suppression logic for alert notifiers."""
+
+    def __init__(self, suppression_seconds=SUPPRESSION_SECONDS):
+        self.suppression_seconds = suppression_seconds
         self._last_sent = {}
 
     def _suppression_key(self, alert):
+        tenant_id = alert.get("tenant_id")
+        severity = alert.get("severity")
+        if "incident_id" in alert:
+            return (
+                tenant_id,
+                alert.get("service_name"),
+                alert.get("incident_id"),
+                severity,
+            )
         return (
-            alert["tenant_id"],
-            alert["resource_id"],
-            alert["metric_name"],
-            alert["severity"],
+            tenant_id,
+            alert.get("resource_id"),
+            alert.get("metric_name"),
+            severity,
         )
 
     def _is_suppressed(self, alert, now=None):
         current = time.monotonic() if now is None else now
-        key = self._suppression_key(alert)
-        last = self._last_sent.get(key)
-        if last is not None and (current - last) < SUPPRESSION_SECONDS:
-            return True
-        return False
+        last = self._last_sent.get(self._suppression_key(alert))
+        return last is not None and (current - last) < self.suppression_seconds
 
     def _record_sent(self, alert, now=None):
         current = time.monotonic() if now is None else now
@@ -70,22 +122,22 @@ class _BaseNotifier:
 
 
 class SnsNotifier(_BaseNotifier):
-    """Publishes alerts to tenant-specific AWS SNS topics with retries and suppression."""
+    """Publishes alerts and banking incidents to tenant-specific SNS topics."""
 
     def __init__(self, topic_arns, client=None, max_attempts=3):
         super().__init__()
         self.topic_arns = dict(topic_arns) if topic_arns else {}
         self.client = client
         self.max_attempts = max(1, int(max_attempts))
+        self._sns = SnsClient(
+            topic_arns=self.topic_arns,
+            client=self.client,
+            max_attempts=self.max_attempts,
+        )
 
     def send(self, alert):
-        """Send an alert to its tenant's SNS topic.
-
-        Returns {"sent": bool, "message_id": str|None, "error": str|None} and never raises.
-        """
         tenant_id = alert.get("tenant_id")
-        topic_arn = self.topic_arns.get(tenant_id)
-        if not topic_arn:
+        if not self._sns.get_topic_arn(tenant_id):
             return {
                 "sent": False,
                 "message_id": None,
@@ -104,40 +156,20 @@ class SnsNotifier(_BaseNotifier):
 
         subject = _format_subject(alert)
         message = _format_message(alert)
-        last_error = None
-
-        for attempt in range(self.max_attempts):
-            try:
-                response = self.client.publish(
-                    TopicArn=topic_arn,
-                    Subject=subject,
-                    Message=message,
-                )
-                message_id = response.get("MessageId") if isinstance(response, dict) else None
-                self._record_sent(alert)
-                return {
-                    "sent": True,
-                    "message_id": message_id or "unknown",
-                    "error": None,
-                }
-            except Exception as exc:
-                last_error = str(exc)
-                if attempt < self.max_attempts - 1:
-                    time.sleep(0.1 * (2 ** attempt))
-
-        return {"sent": False, "message_id": None, "error": last_error or "publish failed"}
+        result = self._sns.publish(tenant_id, subject, message)
+        if result["sent"]:
+            self._record_sent(alert)
+        return result
 
 
 class ConsoleNotifier(_BaseNotifier):
-    """Prints formatted alert notifications to the console with duplicate suppression."""
+    """Prints formatted alert/incident notifications with duplicate suppression."""
 
     def send(self, alert):
         if self._is_suppressed(alert):
             return {"sent": False, "message_id": None, "error": "suppressed"}
 
-        subject = _format_subject(alert)
-        message = _format_message(alert)
-        print(subject)
-        print(message)
+        print(_format_subject(alert))
+        print(_format_message(alert))
         self._record_sent(alert)
         return {"sent": True, "message_id": "console", "error": None}

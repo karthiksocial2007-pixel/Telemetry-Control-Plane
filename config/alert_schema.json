@@ -1,0 +1,21 @@
+{
+  "severities": ["WARNING", "CRITICAL"],
+  "statuses": ["OPEN", "ACKNOWLEDGED", "RESOLVED"],
+  "required_incident_fields": [
+    "incident_id",
+    "tenant_id",
+    "service_name",
+    "severity",
+    "description",
+    "status",
+    "detected_at"
+  ],
+  "optional_incident_fields": [
+    "resolved_at",
+    "acknowledged_at",
+    "metrics",
+    "correlated_services",
+    "reason",
+    "recurring"
+  ]
+}

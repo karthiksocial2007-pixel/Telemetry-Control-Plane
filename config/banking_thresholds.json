@@ -1,0 +1,28 @@
+{
+  "tenants": ["BANK_A", "BANK_B", "BANK_C"],
+  "services": [
+    "Payment Gateway",
+    "Transaction Processor",
+    "Banking API",
+    "Authentication Service",
+    "Database Service"
+  ],
+  "default": {
+    "cpu_usage": {"warning": 70, "critical": 90, "direction": "high"},
+    "memory_usage": {"warning": 75, "critical": 90, "direction": "high"},
+    "network_usage": {"warning": 75, "critical": 90, "direction": "high"},
+    "response_time_ms": {"warning": 1000, "critical": 2000, "direction": "high"},
+    "availability": {"warning": 99.5, "critical": 99.0, "direction": "low"},
+    "failed_requests": {"warning": 50, "critical": 100, "direction": "high"}
+  },
+  "service_overrides": {
+    "Database Service": {
+      "response_time_ms": {"warning": 800, "critical": 1500, "direction": "high"},
+      "cpu_usage": {"warning": 65, "critical": 85, "direction": "high"}
+    },
+    "Payment Gateway": {
+      "failed_requests": {"warning": 25, "critical": 75, "direction": "high"},
+      "response_time_ms": {"warning": 900, "critical": 1800, "direction": "high"}
+    }
+  }
+}
