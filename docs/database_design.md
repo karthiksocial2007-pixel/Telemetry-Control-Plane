@@ -1,36 +1,32 @@
-# Database design (proposal for Phase B)
+# Database Design and Repositories (Member 3)
 
-Status: PROPOSAL. Phase A tables are implemented in `database/dynamodb_client.py`
-(documented in `docs/database.md`). Everything marked "proposed" is for Member 3
-to confirm or change. Member 3 must tell Member 1 about any contract change.
+## Purpose
+Stores and retrieves multi-tenant banking telemetry, incidents, threshold policies, and institution metadata for `BANK_A` (ABC Bank), `BANK_B` (XYZ Bank), and `BANK_C` (PQR Finance) using Amazon DynamoDB (with in-memory fallbacks for local testing).
 
-## Implemented in Phase A
-| Table | Partition key | Sort key |
-|---|---|---|
-| TelemetryEvents | `pk` = `tenant_id#resource_id` | `sk` = `timestamp#event_id` |
-| ThresholdPolicies | `tenant_id` | `metric_name` |
+## DynamoDB Table Layout
 
-## Proposed for banking
-### Telemetry (reuse TelemetryEvents)
-Same keys. Banking resource IDs are unique across tenants and each maps to one
-service, so queries by service need no extra index: look up the resource of that
-service for the tenant. Store the eight event fields, including `service_name`.
+| Table | Partition Key | Sort Key | Purpose |
+| :--- | :--- | :--- | :--- |
+| `TelemetryEvents` | `tenant_id` | `timestamp_event_id` | Historical banking service metrics |
+| `BankingIncidents` | `tenant_id` | `incident_id` | Incidents detected by Member 4 |
+| `ThresholdPolicies` | `tenant_id` | `policy_id` | Dynamic threshold overrides |
+| `BankingInstitutions` | `tenant_id` | — | Registered banks and their 5 services |
 
-### Incidents (proposed table `BankingIncidents`)
-| Key | Value |
-|---|---|
-| partition `tenant_id` | institution |
-| sort `sk` | `timestamp#incident_id` |
-Attributes: the incident fields in `config/alert_schema.json`.
-To list open incidents, query the tenant and filter by status at first. Add a
-secondary index on `status` only if the dashboard needs it.
-Status changes should use a conditional update so two people cannot overwrite each other.
+## Multi-Tenant Isolation
+- Every record requires a valid `tenant_id` (`BANK_A`, `BANK_B`, or `BANK_C`).
+- All repository reads and updates scope queries by `tenant_id` so one bank can never read or modify another bank's telemetry or incidents.
 
-### Institutions (proposed table `BankingInstitutions`, optional)
-Partition `tenant_id`; attributes name and status. The list is small and fixed in
-`config/event_schema.json`, so Member 3 may read it from config instead.
+## Files
+- `database/dynamodb_client.py` — Existing Phase A `InMemoryStore` and `DynamoStore` (kept intact).
+- `database/telemetry_repository.py` — `TelemetryRepository` (`save_telemetry`, `get_telemetry_by_tenant`, `get_telemetry_by_service`, `get_telemetry_by_time_range`).
+- `database/alert_repository.py` — `AlertRepository` (`save_incident`, `get_incidents_by_tenant`, `update_incident_status`).
+- `database/institution_repository.py` — `InstitutionRepository` (`save_institution`, `get_all_institutions`, `get_institution`, `get_services`).
+- `reporting/health_summary.py` — Existing Phase A health summary and trend functions (kept intact).
+- `reporting/trend_analysis.py` — `service_metric_trend` for oldest-first dashboard charts.
+- `reporting/incident_reports.py` — `incident_summary` for tenant-scoped severity and status counts.
 
-## Rules
-Always query, never scan. Convert numbers to Decimal on write and back on read.
-Check tenant ownership in code. Use on-demand capacity. Wrap AWS errors in
-`StorageError`. Table names come from `config/settings.json`.
+## How to Run Tests
+From the repository root in PowerShell:
+
+```powershell
+python -m unittest discover tests -v
