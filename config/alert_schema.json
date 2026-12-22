@@ -1,21 +1,99 @@
 {
-  "severities": ["WARNING", "CRITICAL"],
-  "statuses": ["OPEN", "ACKNOWLEDGED", "RESOLVED"],
-  "required_incident_fields": [
-    "incident_id",
-    "tenant_id",
-    "service_name",
-    "severity",
-    "description",
-    "status",
-    "detected_at"
+  "schema_version": "1.0",
+  "description": "Common incident (alert) contract. Owner: Member 1. Produced by processing (Member 4), stored by database (Member 3), shown by the dashboard (Member 3), sent by notifications (Member 4).",
+  "severities": [
+    "WARNING",
+    "CRITICAL"
   ],
-  "optional_incident_fields": [
-    "resolved_at",
-    "acknowledged_at",
-    "metrics",
-    "correlated_services",
-    "reason",
-    "recurring"
-  ]
+  "statuses": [
+    "OPEN",
+    "ACKNOWLEDGED",
+    "RESOLVED"
+  ],
+  "incident": {
+    "required": {
+      "incident_id": {
+        "type": "string",
+        "pattern": "^INC_[A-Z0-9]+$",
+        "description": "Unique incident identifier."
+      },
+      "tenant_id": {
+        "type": "string",
+        "description": "Banking institution identifier."
+      },
+      "service_name": {
+        "type": "string",
+        "description": "Affected banking service."
+      },
+      "severity": {
+        "type": "string",
+        "description": "WARNING or CRITICAL (same words as classify())."
+      },
+      "description": {
+        "type": "string",
+        "description": "Short human-readable summary."
+      },
+      "status": {
+        "type": "string",
+        "description": "OPEN when raised, then ACKNOWLEDGED, then RESOLVED."
+      },
+      "timestamp": {
+        "type": "string",
+        "description": "UTC time the incident was raised, same format as events."
+      }
+    },
+    "optional": {
+      "resource_id": {
+        "type": "string"
+      },
+      "metric_name": {
+        "type": "string"
+      },
+      "metric_value": {
+        "type": "number"
+      },
+      "threshold": {
+        "type": "number",
+        "description": "Threshold that was breached."
+      },
+      "event_id": {
+        "type": "string",
+        "description": "Event that triggered the incident."
+      },
+      "recurring": {
+        "type": "boolean"
+      },
+      "correlated_metrics": {
+        "type": "array",
+        "items": "string"
+      },
+      "updated_at": {
+        "type": "string",
+        "description": "UTC time of the last status change."
+      }
+    },
+    "example": {
+      "incident_id": "INC_1001",
+      "tenant_id": "BANK_A",
+      "service_name": "PAYMENT_GATEWAY",
+      "severity": "CRITICAL",
+      "description": "Payment gateway response time exceeded threshold",
+      "status": "OPEN",
+      "timestamp": "2026-12-22T10:30:00.000000Z"
+    }
+  },
+  "phase_a_mapping": {
+    "alert_id": "incident_id",
+    "event_id": "event_id (optional)",
+    "severity": "severity",
+    "tenant_id": "tenant_id",
+    "resource_id": "resource_id (optional)",
+    "metric_name": "metric_name (optional)",
+    "metric_value": "metric_value (optional)",
+    "threshold": "threshold (optional)",
+    "recurring": "recurring (optional)",
+    "correlated_metrics": "correlated_metrics (optional)",
+    "timestamp": "timestamp",
+    "new_fields": "service_name, description, status"
+  }
 }

@@ -1,0 +1,6 @@
+# Dashboard dependencies (Member 3). Lower bounds only.
+# Member 3: after installing, pin exact versions with "pip freeze" for these packages.
+streamlit>=1.40
+plotly>=5.24
+pandas>=2.3
+boto3>=1.35

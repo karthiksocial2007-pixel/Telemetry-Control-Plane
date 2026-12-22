@@ -1,28 +1,82 @@
 {
-  "tenants": ["BANK_A", "BANK_B", "BANK_C"],
-  "services": [
-    "Payment Gateway",
-    "Transaction Processor",
-    "Banking API",
-    "Authentication Service",
-    "Database Service"
-  ],
-  "default": {
-    "cpu_usage": {"warning": 70, "critical": 90, "direction": "high"},
-    "memory_usage": {"warning": 75, "critical": 90, "direction": "high"},
-    "network_usage": {"warning": 75, "critical": 90, "direction": "high"},
-    "response_time_ms": {"warning": 1000, "critical": 2000, "direction": "high"},
-    "availability": {"warning": 99.5, "critical": 99.0, "direction": "low"},
-    "failed_requests": {"warning": 50, "critical": 100, "direction": "high"}
+  "schema_version": "1.0",
+  "description": "Default banking thresholds. Owner: Member 1; Member 4 may refine them through a Pull Request.",
+  "assumptions": "All numbers are starting values chosen by Member 1 and must be confirmed by the team. A value equal to a threshold is NOT a breach.",
+  "directions": {
+    "higher_is_worse": "WARNING above warning, CRITICAL above critical.",
+    "lower_is_worse": "WARNING below warning, CRITICAL below critical.",
+    "none": "No static threshold; REQUEST_VOLUME and THROUGHPUT are for anomaly detection (processing/anomaly_detector.py)."
   },
-  "service_overrides": {
-    "Database Service": {
-      "response_time_ms": {"warning": 800, "critical": 1500, "direction": "high"},
-      "cpu_usage": {"warning": 65, "critical": 85, "direction": "high"}
+  "thresholds": {
+    "CPU": {
+      "direction": "higher_is_worse",
+      "warning": 70,
+      "critical": 90
     },
-    "Payment Gateway": {
-      "failed_requests": {"warning": 25, "critical": 75, "direction": "high"},
-      "response_time_ms": {"warning": 900, "critical": 1800, "direction": "high"}
+    "MEMORY": {
+      "direction": "higher_is_worse",
+      "warning": 75,
+      "critical": 90
+    },
+    "NETWORK": {
+      "direction": "higher_is_worse",
+      "warning": 75,
+      "critical": 90
+    },
+    "RESPONSE_TIME": {
+      "direction": "higher_is_worse",
+      "warning": 1000,
+      "critical": 2000
+    },
+    "FAILED_REQUESTS": {
+      "direction": "higher_is_worse",
+      "warning": 20,
+      "critical": 100
+    },
+    "TRANSACTION_LATENCY": {
+      "direction": "higher_is_worse",
+      "warning": 500,
+      "critical": 1500
+    },
+    "FAILED_TRANSACTIONS": {
+      "direction": "higher_is_worse",
+      "warning": 10,
+      "critical": 50
+    },
+    "REQUEST_ERRORS": {
+      "direction": "higher_is_worse",
+      "warning": 20,
+      "critical": 100
+    },
+    "AUTH_FAILURES": {
+      "direction": "higher_is_worse",
+      "warning": 15,
+      "critical": 50
+    },
+    "CONNECTION_FAILURES": {
+      "direction": "higher_is_worse",
+      "warning": 5,
+      "critical": 20
+    },
+    "DB_LATENCY": {
+      "direction": "higher_is_worse",
+      "warning": 100,
+      "critical": 500
+    },
+    "AVAILABILITY": {
+      "direction": "lower_is_worse",
+      "warning": 99.5,
+      "critical": 99.0
+    },
+    "REQUEST_VOLUME": {
+      "direction": "none",
+      "warning": null,
+      "critical": null
+    },
+    "THROUGHPUT": {
+      "direction": "none",
+      "warning": null,
+      "critical": null
     }
   }
 }
