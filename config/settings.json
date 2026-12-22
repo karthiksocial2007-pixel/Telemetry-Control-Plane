@@ -1,5 +1,9 @@
 {
   "region": "ap-south-1",
   "events_table": "TelemetryEvents",
-  "policies_table": "ThresholdPolicies"
+  "policies_table": "ThresholdPolicies",
+  "alerts_table": "BankingIncidents",
+  "institutions_table": "BankingInstitutions",
+  "cloudwatch_namespace": "BankingMonitoring",
+  "cloudwatch_log_group": "/banking-monitoring/app"
 }

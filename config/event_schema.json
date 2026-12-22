@@ -1,0 +1,268 @@
+{
+  "schema_version": "1.0",
+  "industry": "banking_and_finance",
+  "description": "Common telemetry event contract for all four members. Owner: Member 1. Change only through a team-agreed Pull Request.",
+  "timestamp": {
+    "format": "%Y-%m-%dT%H:%M:%S.%fZ",
+    "example": "2026-12-22T10:30:00.000000Z",
+    "note": "Same format as Phase A (config/schema.py TIMESTAMP_FORMAT). Seconds-only values such as 2026-12-22T10:30:00Z may be accepted on input by the normalizer but must be converted to this format."
+  },
+  "event": {
+    "fields": {
+      "event_id": {
+        "type": "string",
+        "required": true,
+        "pattern": "^EVT_[A-Z0-9]+$",
+        "description": "Unique event identifier. Duplicates are ignored by storage and processing."
+      },
+      "tenant_id": {
+        "type": "string",
+        "required": true,
+        "allowed": "institutions",
+        "description": "Banking institution identifier."
+      },
+      "resource_id": {
+        "type": "string",
+        "required": true,
+        "allowed": "resources[tenant_id]",
+        "description": "Monitored resource. Must belong to tenant_id."
+      },
+      "service_name": {
+        "type": "string",
+        "required": true,
+        "allowed": "services",
+        "description": "Banking service. Must be the service that resources[tenant_id][resource_id] maps to."
+      },
+      "metric_name": {
+        "type": "string",
+        "required": true,
+        "allowed": "services[service_name].metrics",
+        "description": "Metric being monitored. Must apply to the service."
+      },
+      "metric_value": {
+        "type": "number",
+        "required": true,
+        "description": "Observed value. Not a boolean, NaN or infinite. Must be inside the min/max of the metric; integer metrics need whole numbers."
+      },
+      "unit": {
+        "type": "string",
+        "required": true,
+        "description": "Must equal the unit of metric_name in the metrics catalogue."
+      },
+      "timestamp": {
+        "type": "string",
+        "required": true,
+        "description": "UTC, fixed width, exactly TIMESTAMP_FORMAT. Fixed width keeps DynamoDB sort keys in time order."
+      }
+    },
+    "example": {
+      "event_id": "EVT_1001",
+      "tenant_id": "BANK_A",
+      "resource_id": "PAYMENT_001",
+      "service_name": "PAYMENT_GATEWAY",
+      "metric_name": "RESPONSE_TIME",
+      "metric_value": 2800,
+      "unit": "milliseconds",
+      "timestamp": "2026-12-22T10:30:00.000000Z"
+    }
+  },
+  "institutions": {
+    "BANK_A": {
+      "name": "ABC Bank"
+    },
+    "BANK_B": {
+      "name": "XYZ Bank"
+    },
+    "BANK_C": {
+      "name": "PQR Finance"
+    }
+  },
+  "services": {
+    "PAYMENT_GATEWAY": {
+      "display_name": "Payment Gateway",
+      "resource_prefix": "PAYMENT",
+      "metrics": [
+        "RESPONSE_TIME",
+        "FAILED_REQUESTS",
+        "REQUEST_VOLUME",
+        "AVAILABILITY",
+        "CPU",
+        "MEMORY",
+        "NETWORK"
+      ]
+    },
+    "TRANSACTION_PROCESSOR": {
+      "display_name": "Transaction Processor",
+      "resource_prefix": "TXN",
+      "metrics": [
+        "TRANSACTION_LATENCY",
+        "FAILED_TRANSACTIONS",
+        "THROUGHPUT",
+        "AVAILABILITY",
+        "CPU",
+        "MEMORY",
+        "NETWORK"
+      ]
+    },
+    "BANKING_API": {
+      "display_name": "Banking API",
+      "resource_prefix": "API",
+      "metrics": [
+        "RESPONSE_TIME",
+        "REQUEST_ERRORS",
+        "AVAILABILITY",
+        "CPU",
+        "MEMORY",
+        "NETWORK"
+      ]
+    },
+    "AUTHENTICATION_SERVICE": {
+      "display_name": "Authentication Service",
+      "resource_prefix": "AUTH",
+      "metrics": [
+        "AUTH_FAILURES",
+        "RESPONSE_TIME",
+        "AVAILABILITY",
+        "CPU",
+        "MEMORY",
+        "NETWORK"
+      ]
+    },
+    "DATABASE_SERVICE": {
+      "display_name": "Database Service",
+      "resource_prefix": "DB",
+      "metrics": [
+        "CPU",
+        "MEMORY",
+        "CONNECTION_FAILURES",
+        "DB_LATENCY",
+        "NETWORK",
+        "AVAILABILITY"
+      ]
+    }
+  },
+  "metrics": {
+    "CPU": {
+      "unit": "percentage",
+      "value_type": "number",
+      "min": 0,
+      "max": 100,
+      "description": "CPU utilization"
+    },
+    "MEMORY": {
+      "unit": "percentage",
+      "value_type": "number",
+      "min": 0,
+      "max": 100,
+      "description": "Memory utilization"
+    },
+    "NETWORK": {
+      "unit": "percentage",
+      "value_type": "number",
+      "min": 0,
+      "max": 100,
+      "description": "Network utilization"
+    },
+    "AVAILABILITY": {
+      "unit": "percentage",
+      "value_type": "number",
+      "min": 0,
+      "max": 100,
+      "description": "Share of time the service was available"
+    },
+    "RESPONSE_TIME": {
+      "unit": "milliseconds",
+      "value_type": "number",
+      "min": 0,
+      "max": null,
+      "description": "Service response time"
+    },
+    "FAILED_REQUESTS": {
+      "unit": "count",
+      "value_type": "integer",
+      "min": 0,
+      "max": null,
+      "description": "Failed payment requests in the interval"
+    },
+    "REQUEST_VOLUME": {
+      "unit": "requests_per_minute",
+      "value_type": "integer",
+      "min": 0,
+      "max": null,
+      "description": "Payment request volume"
+    },
+    "TRANSACTION_LATENCY": {
+      "unit": "milliseconds",
+      "value_type": "number",
+      "min": 0,
+      "max": null,
+      "description": "Transaction processing latency"
+    },
+    "FAILED_TRANSACTIONS": {
+      "unit": "count",
+      "value_type": "integer",
+      "min": 0,
+      "max": null,
+      "description": "Failed transactions in the interval"
+    },
+    "THROUGHPUT": {
+      "unit": "transactions_per_second",
+      "value_type": "number",
+      "min": 0,
+      "max": null,
+      "description": "Transactions processed per second"
+    },
+    "REQUEST_ERRORS": {
+      "unit": "count",
+      "value_type": "integer",
+      "min": 0,
+      "max": null,
+      "description": "API request errors in the interval"
+    },
+    "AUTH_FAILURES": {
+      "unit": "count",
+      "value_type": "integer",
+      "min": 0,
+      "max": null,
+      "description": "Failed authentication attempts in the interval"
+    },
+    "CONNECTION_FAILURES": {
+      "unit": "count",
+      "value_type": "integer",
+      "min": 0,
+      "max": null,
+      "description": "Failed database connections in the interval"
+    },
+    "DB_LATENCY": {
+      "unit": "milliseconds",
+      "value_type": "number",
+      "min": 0,
+      "max": null,
+      "description": "Database query latency"
+    }
+  },
+  "resources": {
+    "BANK_A": {
+      "PAYMENT_001": "PAYMENT_GATEWAY",
+      "TXN_001": "TRANSACTION_PROCESSOR",
+      "API_001": "BANKING_API",
+      "AUTH_001": "AUTHENTICATION_SERVICE",
+      "DB_001": "DATABASE_SERVICE"
+    },
+    "BANK_B": {
+      "PAYMENT_002": "PAYMENT_GATEWAY",
+      "TXN_002": "TRANSACTION_PROCESSOR",
+      "API_002": "BANKING_API",
+      "AUTH_002": "AUTHENTICATION_SERVICE",
+      "DB_002": "DATABASE_SERVICE"
+    },
+    "BANK_C": {
+      "PAYMENT_003": "PAYMENT_GATEWAY",
+      "TXN_003": "TRANSACTION_PROCESSOR",
+      "API_003": "BANKING_API",
+      "AUTH_003": "AUTHENTICATION_SERVICE",
+      "DB_003": "DATABASE_SERVICE"
+    }
+  },
+  "resource_id_rule": "<PREFIX>_<NNN>. NNN is 001 for BANK_A, 002 for BANK_B, 003 for BANK_C, so resource IDs are unique across all tenants and the DynamoDB key tenant_id#resource_id stays unambiguous."
+}
