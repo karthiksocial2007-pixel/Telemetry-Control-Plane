@@ -30,6 +30,9 @@ def _format_incident_message(incident):
     description = incident.get("description", "Abnormal banking service condition detected.")
     detected_at = incident.get("detected_at") or incident.get("timestamp") or "N/A"
     observed = incident.get("observed_value")
+    if observed is None:
+        observed = incident.get("metric_value")
+    threshold = incident.get("threshold")
     correlated = incident.get("correlated_services") or []
 
     lines = [
@@ -42,6 +45,8 @@ def _format_incident_message(incident):
     ]
     if observed is not None:
         lines.append(f"Observed value: {observed}")
+    if threshold is not None:
+        lines.append(f"Threshold: {threshold}")
     if correlated:
         lines.append(f"Correlated services: {', '.join(correlated)}")
     lines.extend(
@@ -146,13 +151,6 @@ class SnsNotifier(_BaseNotifier):
 
         if self._is_suppressed(alert):
             return {"sent": False, "message_id": None, "error": "suppressed"}
-
-        if self.client is None:
-            return {
-                "sent": False,
-                "message_id": None,
-                "error": "SNS client is not configured",
-            }
 
         subject = _format_subject(alert)
         message = _format_message(alert)

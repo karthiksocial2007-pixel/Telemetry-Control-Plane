@@ -52,7 +52,7 @@ else:
                     if st.button("Acknowledge", key=f"ack_{inc['incident_id']}"):
                         alert_repo.update_incident_status(inc["incident_id"], "ACKNOWLEDGED", tenant_id=tenant_id)
                         st.rerun()
-                if inc["status"] != "RESOLVED":
+                if inc["status"] == "ACKNOWLEDGED":
                     if st.button("Resolve", key=f"res_{inc['incident_id']}"):
                         alert_repo.update_incident_status(inc["incident_id"], "RESOLVED", tenant_id=tenant_id)
                         st.rerun()
@@ -64,7 +64,7 @@ if incidents:
         {
             "Incident": i["incident_id"],
             "Severity": i["severity"],
-            "Notification": i.get("notification_status", "Sent"),
+            "Notification": i.get("notification_status", "Not recorded"),
         }
         for i in incidents
     ]

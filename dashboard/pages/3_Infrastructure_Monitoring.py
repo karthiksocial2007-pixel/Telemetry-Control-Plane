@@ -9,7 +9,7 @@ st.title(f"Infrastructure Monitoring — {tenant_id}")
 events = telemetry_repo.get_telemetry_by_tenant(tenant_id)
 if events:
     df = pd.DataFrame(events)
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], format="mixed", utc=True)
     df = df.sort_values("timestamp").set_index("timestamp")
     chart_cols = [c for c in ("cpu_usage", "memory_usage") if c in df.columns]
     if chart_cols:

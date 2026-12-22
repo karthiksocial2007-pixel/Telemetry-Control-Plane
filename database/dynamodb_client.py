@@ -19,6 +19,12 @@ import math
 from decimal import Decimal
 
 from config.schema import EVENT_FIELDS, METRICS, RESOURCES, TENANTS, StorageError
+from config.banking_schema import (
+    EVENT_FIELDS as BANKING_EVENT_FIELDS,
+    METRIC_CATALOGUE as BANKING_METRIC_CATALOGUE,
+    RESOURCES as BANKING_RESOURCES,
+    TENANTS as BANKING_TENANTS,
+)
 
 # Highest character used to close the end bound so that every
 # "timestamp#event_id" sort key with that timestamp is included.
@@ -193,6 +199,61 @@ class InMemoryStore:
         return dict(policy) if policy is not None else None
 
 
+
+
+def _check_banking_tenant(tenant_id):
+    if tenant_id not in BANKING_TENANTS:
+        raise ValueError(f"Unknown banking tenant: {tenant_id}")
+
+
+def _check_banking_resource(tenant_id, resource_id):
+    _check_banking_tenant(tenant_id)
+    if resource_id not in BANKING_RESOURCES.get(tenant_id, {}):
+        raise ValueError(
+            f"Resource {resource_id} does not belong to tenant {tenant_id}"
+        )
+
+
+def _check_banking_metric(metric_name):
+    if metric_name not in BANKING_METRIC_CATALOGUE:
+        raise ValueError(f"Unknown banking metric: {metric_name}")
+
+
+def _banking_event_only(item):
+    return {field: item[field] for field in BANKING_EVENT_FIELDS}
+
+
+def _check_banking_event(event):
+    if not isinstance(event, dict):
+        raise ValueError("Event must be a dict")
+
+    missing = [field for field in BANKING_EVENT_FIELDS if field not in event]
+    if missing:
+        raise ValueError("Missing field: " + ", ".join(missing))
+
+    _check_banking_resource(event["tenant_id"], event["resource_id"])
+    _check_banking_metric(event["metric_name"])
+
+    if not _is_number(event["metric_value"]):
+        raise ValueError("metric_value must be a number")
+    if not isinstance(event["timestamp"], str) or not event["timestamp"]:
+        raise ValueError("timestamp must be a non-empty string")
+    if not isinstance(event["event_id"], str) or not event["event_id"]:
+        raise ValueError("event_id must be a non-empty string")
+
+
+def _check_banking_policy(tenant_id, metric_name, warning, critical):
+    _check_banking_tenant(tenant_id)
+    _check_banking_metric(metric_name)
+
+    if not _is_number(warning) or not _is_number(critical):
+        raise ValueError("warning and critical must be numbers")
+    if warning < 0 or critical < 0:
+        raise ValueError("warning and critical must not be negative")
+    if warning >= critical:
+        raise ValueError("warning must be lower than critical")
+
+
 # ---------------------------------------------------------------- DynamoDB
 
 class DynamoStore:
@@ -218,12 +279,12 @@ class DynamoStore:
         self._policies = resource.Table(policies_table)
 
     def save_event(self, event):
-        _check_event(event)
+        _check_banking_event(event)
         item = {
             "pk": _pk(event["tenant_id"], event["resource_id"]),
             "sk": _sk(event["timestamp"], event["event_id"]),
         }
-        for field in EVENT_FIELDS:
+        for field in BANKING_EVENT_FIELDS:
             item[field] = _to_decimal(event[field])
         try:
             self._events.put_item(
@@ -236,10 +297,10 @@ class DynamoStore:
 
     def get_events(self, tenant_id, resource_id, start=None, end=None,
                    metric_name=None):
-        _check_resource(tenant_id, resource_id)
+        _check_banking_resource(tenant_id, resource_id)
         _check_range(start, end)
         if metric_name is not None:
-            _check_metric(metric_name)
+            _check_banking_metric(metric_name)
         low, high = _bounds(start, end)
         if low is not None and high is not None and low > high:
             return []
@@ -272,7 +333,7 @@ class DynamoStore:
             while True:
                 response = self._events.query(**kwargs)
                 for item in response.get("Items", []):
-                    event = _event_only(item)
+                    event = _banking_event_only(item)
                     event["metric_value"] = _from_decimal(event["metric_value"])
                     result.append(event)
                 last_key = response.get("LastEvaluatedKey")
@@ -284,7 +345,7 @@ class DynamoStore:
         return result
 
     def save_policy(self, tenant_id, metric_name, warning, critical):
-        _check_policy(tenant_id, metric_name, warning, critical)
+        _check_banking_policy(tenant_id, metric_name, warning, critical)
         item = {"tenant_id": tenant_id, "metric_name": metric_name,
                 "warning": _to_decimal(warning),
                 "critical": _to_decimal(critical)}
@@ -294,8 +355,8 @@ class DynamoStore:
             raise StorageError(f"save_policy failed: {exc}") from exc
 
     def get_policy(self, tenant_id, metric_name):
-        _check_tenant(tenant_id)
-        _check_metric(metric_name)
+        _check_banking_tenant(tenant_id)
+        _check_banking_metric(metric_name)
         try:
             response = self._policies.get_item(
                 Key={"tenant_id": tenant_id, "metric_name": metric_name})

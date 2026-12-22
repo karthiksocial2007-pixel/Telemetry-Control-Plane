@@ -1,102 +1,146 @@
 import streamlit as st
+import boto3
+from collections import defaultdict
 
+from config.aws_config import load_aws_config
+from config.banking_schema import RESOURCES
+from database.dynamodb_client import DynamoStore
 from database.alert_repository import AlertRepository
 from database.institution_repository import InstitutionRepository
-from database.telemetry_repository import TelemetryRepository
+
+
+class DashboardTelemetryRepository:
+    """Adapts Phase B metric events to the dashboard's existing format."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def get_telemetry_by_tenant(self, tenant_id):
+        events = []
+
+        for resource_id in RESOURCES.get(tenant_id, {}):
+            events.extend(self.store.get_events(tenant_id, resource_id))
+
+        return self._to_dashboard_records(events)
+
+    def get_telemetry_by_service(self, tenant_id, service_name):
+        records = self.get_telemetry_by_tenant(tenant_id)
+
+        wanted = str(service_name).strip().lower().replace("_", " ")
+        return [
+            record for record in records
+            if record["service_name"].lower() == wanted
+            or record["service_name"].lower().replace(" ", "_") == wanted.replace(" ", "_")
+        ]
+
+    @staticmethod
+    def _to_dashboard_records(events):
+        grouped = defaultdict(dict)
+
+        metric_mapping = {
+            "CPU": "cpu_usage",
+            "MEMORY": "memory_usage",
+            "RESPONSE_TIME": "response_time_ms",
+            "TRANSACTION_LATENCY": "response_time_ms",
+            "DB_LATENCY": "response_time_ms",
+            "FAILED_REQUESTS": "failed_requests",
+            "FAILED_TRANSACTIONS": "failed_requests",
+            "REQUEST_ERRORS": "failed_requests",
+            "AUTH_FAILURES": "failed_requests",
+            "CONNECTION_FAILURES": "failed_requests",
+            "REQUEST_VOLUME": "total_requests",
+            "AVAILABILITY": "availability",
+        }
+
+        for event in events:
+            key = (
+                event["tenant_id"],
+                event["resource_id"],
+                event["timestamp"],
+            )
+
+            record = grouped[key]
+            record["tenant_id"] = event["tenant_id"]
+            record["resource_id"] = event["resource_id"]
+            record["service_name"] = event["service_name"].replace("_", " ").title()
+            record["timestamp"] = event["timestamp"]
+            record.setdefault("_event_ids", []).append(event["event_id"])
+
+            field = metric_mapping.get(event["metric_name"])
+            if field:
+                record[field] = float(event["metric_value"])
+
+        results = []
+        for record in grouped.values():
+            record["event_id"] = ", ".join(record.pop("_event_ids"))
+            results.append(record)
+
+        results.sort(key=lambda item: item["timestamp"])
+        return results
 
 
 @st.cache_resource
 def get_repositories():
-    telemetry_repo = TelemetryRepository()
-    alert_repo = AlertRepository()
-    institution_repo = InstitutionRepository()
+    config = load_aws_config()
 
-    sample_events = [
-        {
-            "event_id": "EVT-1",
-            "tenant_id": "BANK_A",
-            "service_name": "Payment Gateway",
-            "cpu_usage": 42,
-            "memory_usage": 51,
-            "response_time_ms": 220,
-            "failed_requests": 2,
-            "total_requests": 500,
-            "availability": 99.9,
-            "timestamp": "2026-12-22T09:00:00Z",
-        },
-        {
-            "event_id": "EVT-2",
-            "tenant_id": "BANK_A",
-            "service_name": "Payment Gateway",
-            "cpu_usage": 78,
-            "memory_usage": 74,
-            "response_time_ms": 1200,
-            "failed_requests": 28,
-            "total_requests": 500,
-            "availability": 99.1,
-            "timestamp": "2026-12-22T09:15:00Z",
-        },
-        {
-            "event_id": "EVT-3",
-            "tenant_id": "BANK_A",
-            "service_name": "Payment Gateway",
-            "cpu_usage": 95,
-            "memory_usage": 92,
-            "response_time_ms": 2500,
-            "failed_requests": 150,
-            "total_requests": 500,
-            "availability": 95.0,
-            "timestamp": "2026-12-22T09:30:00Z",
-        },
-        {
-            "event_id": "EVT-4",
-            "tenant_id": "BANK_B",
-            "service_name": "Transaction Processor",
-            "cpu_usage": 38,
-            "memory_usage": 49,
-            "response_time_ms": 310,
-            "failed_requests": 3,
-            "total_requests": 600,
-            "availability": 99.8,
-            "timestamp": "2026-12-22T09:30:00Z",
-        },
-    ]
-    for ev in sample_events:
-        telemetry_repo.save_telemetry(ev)
-
-    alert_repo.save_incident(
-        {
-            "incident_id": "INC-001",
-            "tenant_id": "BANK_A",
-            "service_name": "Payment Gateway",
-            "severity": "CRITICAL",
-            "description": "Response time spiked to 2500 ms",
-            "status": "OPEN",
-        }
+    required_tables = (
+        "events_table",
+        "policies_table",
+        "alerts_table",
+        "institutions_table",
     )
+
+    missing = [name for name in required_tables if not config.get(name)]
+    if missing:
+        raise RuntimeError(
+            "Missing DynamoDB table settings: " + ", ".join(missing)
+        )
+
+    dynamodb = boto3.resource(
+        "dynamodb",
+        region_name=config["region"],
+    )
+
+    store = DynamoStore(
+        region=config["region"],
+        events_table=config["events_table"],
+        policies_table=config["policies_table"],
+        resource=dynamodb,
+    )
+
+    telemetry_repo = DashboardTelemetryRepository(store)
+    alert_repo = AlertRepository(
+        table=dynamodb.Table(config["alerts_table"])
+    )
+    institution_repo = InstitutionRepository(
+        table=dynamodb.Table(config["institutions_table"]),
+        seed_defaults=False,
+    )
+
     return telemetry_repo, alert_repo, institution_repo
 
 
 def select_tenant(institution_repo):
     institutions = institution_repo.get_all_institutions()
-    options = {i["tenant_id"]: i["institution_name"] for i in institutions}
+
+    if not institutions:
+        st.sidebar.warning("No banking institutions found in DynamoDB.")
+        return None
+
+    options = {
+        item["tenant_id"]: item.get("institution_name", item["tenant_id"])
+        for item in institutions
+    }
+
     return st.sidebar.selectbox(
         "Institution",
         options=list(options.keys()),
-        format_func=lambda tid: f"{tid} — {options[tid]}",
+        format_func=lambda tenant: f"{tenant} — {options[tenant]}",
     )
 
-def select_tenant(institution_repo):
-    institutions = institution_repo.get_all_institutions()
-    options = {i["tenant_id"]: i["institution_name"] for i in institutions}
-    return st.sidebar.selectbox(
-        "Institution",
-        options=list(options.keys()),
-        format_func=lambda tid: f"{tid} — {options[tid]}",
-    )
 
 import pandas as pd
-import streamlit as st
+
 
 # Example simulation thresholds (per institution overrides can be stored in ThresholdPolicies)
 DEFAULT_THRESHOLDS = {
@@ -232,7 +276,7 @@ def format_telemetry_table(events):
 
     # Readable timestamp format: e.g. Dec 22, 2026 · 09:30:00 AM
     if "timestamp" in df.columns:
-        df["timestamp"] = pd.to_datetime(df["timestamp"]).dt.strftime(
+        df["timestamp"] = pd.to_datetime(df["timestamp"], format="mixed", utc=True).dt.strftime(
             "%b %d, %Y · %I:%M:%S %p"
         )
 
@@ -263,12 +307,12 @@ def calculate_mttd_mttr(incidents):
         resolved_at = inc.get("resolved_at")
 
         if fault_at and detected_at:
-            dt = (pd.to_datetime(detected_at) - pd.to_datetime(fault_at)).total_seconds()
+            dt = (pd.to_datetime(detected_at, utc=True) - pd.to_datetime(fault_at, utc=True)).total_seconds()
             if dt >= 0:
                 detect_times.append(dt)
 
         if detected_at and resolved_at:
-            rt = (pd.to_datetime(resolved_at) - pd.to_datetime(detected_at)).total_seconds()
+            rt = (pd.to_datetime(resolved_at, utc=True) - pd.to_datetime(detected_at, utc=True)).total_seconds()
             if rt >= 0:
                 resolve_times.append(rt)
 

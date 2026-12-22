@@ -58,7 +58,7 @@ if events:
         lambda r: compute_error_rate(r.get("failed_requests", 0), r.get("total_requests", 0)),
         axis=1,
     )
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], format="mixed", utc=True)
     st.line_chart(df.sort_values("timestamp").set_index("timestamp")[["error_rate"]])
 
 st.subheader("Recent Telemetry")

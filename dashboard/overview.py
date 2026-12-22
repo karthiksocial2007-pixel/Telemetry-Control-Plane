@@ -41,7 +41,7 @@ st.divider()
 # --- Charts ABOVE the raw telemetry table ---
 if events:
     chart_df = pd.DataFrame(events)
-    chart_df["timestamp"] = pd.to_datetime(chart_df["timestamp"])
+    chart_df["timestamp"] = pd.to_datetime(chart_df["timestamp"], format="mixed", utc=True)
     chart_df = chart_df.sort_values("timestamp").set_index("timestamp")
 
     c_left, c_right = st.columns(2)

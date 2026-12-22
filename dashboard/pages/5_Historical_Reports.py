@@ -67,7 +67,7 @@ points = service_metric_trend(
 )
 if points:
     df = pd.DataFrame(points)
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], format="mixed", utc=True)
     st.line_chart(df.sort_values("timestamp").set_index("timestamp")[["value"]])
 
     with st.expander("View Raw Data & Export"):
