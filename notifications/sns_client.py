@@ -15,8 +15,16 @@ class SnsClient:
             return self._client
         # Lazy import so unit tests never require AWS credentials or boto3 installed
         import boto3
+        from botocore.config import Config
 
-        self._client = boto3.client("sns", region_name=self.region)
+        if self.max_attempts == 1:
+            # Phase B's durable retry state owns the retry budget: one
+            # application attempt must be one SDK request.
+            config = Config(retries={"mode": "standard", "total_max_attempts": 1})
+            self._client = boto3.client("sns", region_name=self.region, config=config)
+        else:
+            # Preserve the legacy Phase A boto3 retry defaults unchanged.
+            self._client = boto3.client("sns", region_name=self.region)
         return self._client
 
     def get_topic_arn(self, tenant_id):
@@ -43,6 +51,23 @@ class SnsClient:
                 "sent": False,
                 "message_id": None,
                 "error": f"Failed to initialize SNS client: {exc}",
+            }
+
+        # An injected botocore client may have been created with its own
+        # retry budget. Refuse to publish if that budget would multiply this
+        # application's durable attempt count. Simple test doubles without
+        # botocore metadata remain supported.
+        client_config = getattr(getattr(client, "meta", None), "config", None)
+        client_retries = getattr(client_config, "retries", {}) or {}
+        sdk_attempts = client_retries.get("total_max_attempts")
+        if client_config is not None and self.max_attempts == 1 and sdk_attempts != 1:
+            return {
+                "sent": False,
+                "message_id": None,
+                "error": (
+                    "SNS client must use botocore total_max_attempts=1 "
+                    "for Phase B notification delivery"
+                ),
             }
 
         last_error = None

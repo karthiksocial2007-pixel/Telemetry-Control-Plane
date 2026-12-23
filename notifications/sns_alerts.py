@@ -56,6 +56,10 @@ def _format_incident_message(incident):
             f"Detected at: {detected_at}",
         ]
     )
+    if status == "RESOLVED":
+        lines.append("This incident occurred and was subsequently resolved.")
+        if incident.get("resolved_at"):
+            lines.append(f"Resolved at: {incident['resolved_at']}")
     return "\n".join(lines)
 
 
@@ -149,13 +153,16 @@ class SnsNotifier(_BaseNotifier):
                 "error": f"Missing SNS topic ARN for tenant: {tenant_id}",
             }
 
-        if self._is_suppressed(alert):
+        # Phase B incidents use durable repository claims for deduplication;
+        # in-memory suppression would incorrectly block scheduled retries.
+        is_incident = "incident_id" in alert
+        if not is_incident and self._is_suppressed(alert):
             return {"sent": False, "message_id": None, "error": "suppressed"}
 
         subject = _format_subject(alert)
         message = _format_message(alert)
         result = self._sns.publish(tenant_id, subject, message)
-        if result["sent"]:
+        if result["sent"] and not is_incident:
             self._record_sent(alert)
         return result
 

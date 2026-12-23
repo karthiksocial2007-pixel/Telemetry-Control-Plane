@@ -19,13 +19,9 @@ def load_aws_config(settings_path=None, environ=None):
     with open(settings_path or DEFAULT_SETTINGS_PATH, encoding="utf-8") as file:
         settings = json.load(file)
 
-    configured_topics = settings.get("sns_topic_arns", {})
-
     sns_topic_arns = {
         tenant: (
-            environ.get("SNS_TOPIC_" + tenant)
-            or configured_topics.get(tenant)
-            or None
+            environ.get("SNS_TOPIC_" + tenant) or None
         )
         for tenant in TENANTS
     }

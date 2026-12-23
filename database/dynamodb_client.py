@@ -219,10 +219,6 @@ def _check_banking_metric(metric_name):
         raise ValueError(f"Unknown banking metric: {metric_name}")
 
 
-def _banking_event_only(item):
-    return {field: item[field] for field in BANKING_EVENT_FIELDS}
-
-
 def _check_banking_event(event):
     if not isinstance(event, dict):
         raise ValueError("Event must be a dict")
@@ -254,6 +250,34 @@ def _check_banking_policy(tenant_id, metric_name, warning, critical):
         raise ValueError("warning must be lower than critical")
 
 
+# ---------------------------------------------------------------- profiles
+
+# DynamoStore serves both phases from the same tables. The tenant ID picks
+# the rule set, so Phase A (COMPANY_*) and Phase B (BANK_*) never share rules.
+PHASE_A = {
+    "check_event": _check_event,
+    "check_resource": _check_resource,
+    "check_metric": _check_metric,
+    "check_policy": _check_policy,
+    "check_tenant": _check_tenant,
+    "fields": EVENT_FIELDS,
+}
+PHASE_B = {
+    "check_event": _check_banking_event,
+    "check_resource": _check_banking_resource,
+    "check_metric": _check_banking_metric,
+    "check_policy": _check_banking_policy,
+    "check_tenant": _check_banking_tenant,
+    "fields": BANKING_EVENT_FIELDS,
+}
+
+
+def _profile(tenant_id):
+    """Phase A for COMPANY_* tenants; the banking rules for everything else,
+    so an unknown tenant is rejected by the banking checks."""
+    return PHASE_A if tenant_id in TENANTS else PHASE_B
+
+
 # ---------------------------------------------------------------- DynamoDB
 
 class DynamoStore:
@@ -279,12 +303,14 @@ class DynamoStore:
         self._policies = resource.Table(policies_table)
 
     def save_event(self, event):
-        _check_banking_event(event)
+        tenant_id = event.get("tenant_id") if isinstance(event, dict) else None
+        profile = _profile(tenant_id)
+        profile["check_event"](event)
         item = {
             "pk": _pk(event["tenant_id"], event["resource_id"]),
             "sk": _sk(event["timestamp"], event["event_id"]),
         }
-        for field in BANKING_EVENT_FIELDS:
+        for field in profile["fields"]:
             item[field] = _to_decimal(event[field])
         try:
             self._events.put_item(
@@ -297,10 +323,11 @@ class DynamoStore:
 
     def get_events(self, tenant_id, resource_id, start=None, end=None,
                    metric_name=None):
-        _check_banking_resource(tenant_id, resource_id)
+        profile = _profile(tenant_id)
+        profile["check_resource"](tenant_id, resource_id)
         _check_range(start, end)
         if metric_name is not None:
-            _check_banking_metric(metric_name)
+            profile["check_metric"](metric_name)
         low, high = _bounds(start, end)
         if low is not None and high is not None and low > high:
             return []
@@ -333,7 +360,7 @@ class DynamoStore:
             while True:
                 response = self._events.query(**kwargs)
                 for item in response.get("Items", []):
-                    event = _banking_event_only(item)
+                    event = {field: item[field] for field in profile["fields"]}
                     event["metric_value"] = _from_decimal(event["metric_value"])
                     result.append(event)
                 last_key = response.get("LastEvaluatedKey")
@@ -345,7 +372,8 @@ class DynamoStore:
         return result
 
     def save_policy(self, tenant_id, metric_name, warning, critical):
-        _check_banking_policy(tenant_id, metric_name, warning, critical)
+        _profile(tenant_id)["check_policy"](
+            tenant_id, metric_name, warning, critical)
         item = {"tenant_id": tenant_id, "metric_name": metric_name,
                 "warning": _to_decimal(warning),
                 "critical": _to_decimal(critical)}
@@ -355,8 +383,9 @@ class DynamoStore:
             raise StorageError(f"save_policy failed: {exc}") from exc
 
     def get_policy(self, tenant_id, metric_name):
-        _check_banking_tenant(tenant_id)
-        _check_banking_metric(metric_name)
+        profile = _profile(tenant_id)
+        profile["check_tenant"](tenant_id)
+        profile["check_metric"](metric_name)
         try:
             response = self._policies.get_item(
                 Key={"tenant_id": tenant_id, "metric_name": metric_name})

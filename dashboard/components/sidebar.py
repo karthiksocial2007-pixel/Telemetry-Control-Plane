@@ -1,8 +1,36 @@
-"""PLACEHOLDER: dashboard/components/sidebar.py
+"""Reusable sidebar filter controls for Phase 2 banking telemetry dashboard."""
 
-STATUS: PLACEHOLDER (not implemented). Owner: Member 3.
-Purpose: Institution, service and time filters.
-Replace this file with the real implementation and delete this notice.
-Shared contracts: config/banking_schema.py, config/event_schema.json,
-config/alert_schema.json. See docs/integration_guide.md.
-"""
+from dashboard.services.data_service import TIME_WINDOWS
+
+
+def render_time_range_filter(default="All", key="time_window_filter"):
+    import streamlit as st
+
+    options = list(TIME_WINDOWS.keys())
+    idx = options.index(default) if default in options else len(options) - 1
+    return st.sidebar.selectbox("Time Range", options=options, index=idx, key=key)
+
+
+def render_institution_filter(institutions, allow_all=True, key="inst_filter", label="Institution"):
+    import streamlit as st
+
+    if not institutions:
+        return None
+    mapping = {
+        i["tenant_id"]: i.get("institution_name", i["tenant_id"])
+        for i in sorted(institutions, key=lambda x: x.get("tenant_id", ""))
+    }
+    options = (["All"] if allow_all else []) + list(mapping.keys())
+    return st.sidebar.selectbox(
+        label,
+        options=options,
+        format_func=lambda t: "All Institutions" if t == "All" else f"{t} — {mapping[t]}",
+        key=key,
+    )
+
+
+def render_service_filter(services, allow_all=True, key="svc_filter", label="Service"):
+    import streamlit as st
+
+    options = (["All"] if allow_all else []) + list(services)
+    return st.sidebar.selectbox(label, options=options, key=key)

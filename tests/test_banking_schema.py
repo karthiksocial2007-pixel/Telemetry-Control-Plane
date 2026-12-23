@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import unittest
 from datetime import datetime
 
@@ -155,11 +156,31 @@ class ClassifyValueTests(unittest.TestCase):
 
 class AwsConfigTests(unittest.TestCase):
     def test_reads_settings_and_topics(self):
-        config = aws_config.load_aws_config(environ={"SNS_TOPIC_BANK_A": "arn:a"})
+        # A temporary settings file keeps the test independent of the ARNs
+        # configured in config/settings.json.
+        settings = {"region": "ap-south-1", "events_table": "TelemetryEvents"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "settings.json")
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(settings, file)
+            config = aws_config.load_aws_config(
+                settings_path=path, environ={"SNS_TOPIC_BANK_A": "arn:a"})
         self.assertEqual(config["region"], "ap-south-1")
         self.assertEqual(config["events_table"], "TelemetryEvents")
         self.assertEqual(config["sns_topic_arns"]["BANK_A"], "arn:a")
         self.assertEqual(aws_config.missing_topics(config), ["BANK_B", "BANK_C"])
+
+    def test_settings_file_arns_are_not_used_as_fallback(self):
+        settings = {
+            "region": "ap-south-1",
+            "sns_topic_arns": {"BANK_A": "arn:aws:sns:old-account:old-topic"},
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "settings.json")
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(settings, file)
+            config = aws_config.load_aws_config(settings_path=path, environ={})
+        self.assertIsNone(config["sns_topic_arns"]["BANK_A"])
 
 
 if __name__ == "__main__":

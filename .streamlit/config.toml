@@ -1,6 +1,6 @@
 [theme]
-primaryColor = "#2563EB"           # Buttons, active links, highlights
-backgroundColor = "#0a0159"        # Main page background
-secondaryBackgroundColor = "#49047a" # Sidebar and card backgrounds
-textColor = "#F1F5F9"              # Body text
-font = "inter"                # "sans serif", "serif", or "inter"
+primaryColor = "#2563EB"
+backgroundColor = "#0B1120"
+secondaryBackgroundColor = "#111827"
+textColor = "#F8FAFC"
+font = "sans serif"

@@ -229,5 +229,86 @@ class TestNotifiers(unittest.TestCase):
         )
 
 
+class Phase1cSnsAttemptTests(unittest.TestCase):
+    def test_one_application_attempt_makes_one_publish_call_when_configured_for_one(self):
+        class FailingClient:
+            def __init__(self):
+                self.calls = 0
+            def publish(self, **kwargs):
+                self.calls += 1
+                raise RuntimeError("temporary")
+        client = FailingClient()
+        notifier = SnsNotifier(
+            topic_arns={"BANK_A": "arn:test"}, client=client, max_attempts=1
+        )
+        result = notifier.send({
+            "incident_id": "INC_TEST", "tenant_id": "BANK_A",
+            "service_name": "BANKING_API", "severity": "CRITICAL",
+            "status": "OPEN", "description": "test",
+        })
+        self.assertFalse(result["sent"])
+        self.assertEqual(client.calls, 1)
+
+
+    def test_phase_b_refuses_injected_botocore_client_with_default_retry_config(self):
+        from types import SimpleNamespace
+        class Client:
+            def __init__(self):
+                self.calls = 0
+                self.meta = SimpleNamespace(config=SimpleNamespace(retries={}))
+            def publish(self, **kwargs):
+                self.calls += 1
+                return {"MessageId": "unexpected"}
+        client = Client()
+        result = SnsNotifier(
+            topic_arns={"BANK_A": "arn:test"}, client=client, max_attempts=1
+        ).send({
+            "incident_id": "INC_TEST", "tenant_id": "BANK_A",
+            "service_name": "BANKING_API", "severity": "CRITICAL",
+            "status": "OPEN", "description": "test",
+        })
+        self.assertFalse(result["sent"])
+        self.assertEqual(client.calls, 0)
+
+    def test_botocore_retry_budget_matches_sns_client_attempt_budget(self):
+        from unittest.mock import patch
+        from notifications.sns_client import SnsClient
+        with patch("boto3.client") as client_factory:
+            SnsClient(topic_arns={}, max_attempts=1)._get_client()
+        config = client_factory.call_args.kwargs["config"]
+        self.assertEqual(config.retries["total_max_attempts"], 1)
+
+
+    def test_legacy_sns_client_keeps_boto3_default_retry_configuration(self):
+        from unittest.mock import patch
+        from notifications.sns_client import SnsClient
+        with patch("boto3.client") as client_factory:
+            SnsClient(topic_arns={}, max_attempts=3)._get_client()
+        self.assertNotIn("config", client_factory.call_args.kwargs)
+
+    def test_phase_b_refuses_injected_botocore_client_with_internal_retries(self):
+        from types import SimpleNamespace
+        class Client:
+            def __init__(self):
+                self.calls = 0
+                self.meta = SimpleNamespace(config=SimpleNamespace(
+                    retries={"total_max_attempts": 3}
+                ))
+            def publish(self, **kwargs):
+                self.calls += 1
+                return {"MessageId": "unexpected"}
+        client = Client()
+        result = SnsNotifier(
+            topic_arns={"BANK_A": "arn:test"}, client=client, max_attempts=1
+        ).send({
+            "incident_id": "INC_TEST", "tenant_id": "BANK_A",
+            "service_name": "BANKING_API", "severity": "CRITICAL",
+            "status": "OPEN", "description": "test",
+        })
+        self.assertFalse(result["sent"])
+        self.assertIn("total_max_attempts=1", result["error"])
+        self.assertEqual(client.calls, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,8 +7,8 @@
   "cloudwatch_namespace": "BankingMonitoring",
   "cloudwatch_log_group": "/banking-monitoring/app",
   "sns_topic_arns": {
-    "BANK_A": "arn:aws:sns:ap-south-1:794612644261:BankingMonitoring-BANK_A",
-    "BANK_B": "arn:aws:sns:ap-south-1:794612644261:BankingMonitoring-BANK_B",
-    "BANK_C": "arn:aws:sns:ap-south-1:794612644261:BankingMonitoring-BANK_C"
+    "BANK_A": null,
+    "BANK_B": null,
+    "BANK_C": null
   }
 }
